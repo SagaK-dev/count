@@ -51,6 +51,36 @@ class MovementLockManagerTest {
     }
 
     @Test
+    void rejectedReplacementPreservesOriginalLock() {
+        Location destination = anchor.clone().add(3, 0, 0);
+        when(player.teleport(anchor)).thenReturn(true);
+        when(player.teleport(destination)).thenReturn(false);
+        manager.startLock(player, anchor, 1, "original");
+        String key = "movement-locks." + id;
+        long until = config.getLong(key + ".until");
+        manager.startLock(player, destination, 1, "replacement");
+        assertEquals(anchor.getX(), config.getDouble(key + ".x"));
+        assertEquals("original", config.getString(key + ".reason"));
+        assertEquals(until, config.getLong(key + ".until"));
+        PlayerTeleportEvent later = mock(PlayerTeleportEvent.class);
+        when(later.getPlayer()).thenReturn(player);
+        when(later.getTo()).thenReturn(destination);
+        manager.onTeleport(later);
+        verify(later).setCancelled(true);
+    }
+
+    @Test
+    void successfulZeroMinuteReplacementRemovesOriginalLock() {
+        Location destination = anchor.clone().add(3, 0, 0);
+        when(player.teleport(anchor)).thenReturn(true);
+        when(player.teleport(destination)).thenReturn(true);
+        manager.startLock(player, anchor, 1, "original");
+        manager.startLock(player, destination, 0, "move once");
+        assertFalse(config.contains("movement-locks." + id));
+        verify(player).teleport(destination);
+    }
+
+    @Test
     void failedJoinTeleportCannotLeaveBypassForLaterEvent() {
         when(player.teleport(anchor)).thenReturn(true, false);
         manager.startLock(player, anchor, 1, "test");

@@ -42,13 +42,16 @@ final class MovementLockManager implements Listener {
                 ? Math.addExact(System.currentTimeMillis(), Math.multiplyExact(minutes, 60_000L))
                 : 0L;
         Location normalized = anchor.clone();
-        clearLock(id, false);
         try {
-            // Zero minutes means teleport once without a movement restriction.
-            // A rejected teleport must not leave the player locked to a place
-            // they never reached.
-            if (teleportWithBypass(player, normalized) && minutes > 0) {
-                locks.put(id, new MovementLock(until, normalized, reason));
+            // Replace or remove an existing lock only when the requested
+            // teleport succeeds. A rejected move cannot erase an active lock
+            // or create a new lock to a place the player never reached.
+            if (teleportWithBypass(player, normalized)) {
+                if (minutes > 0) {
+                    locks.put(id, new MovementLock(until, normalized, reason));
+                } else {
+                    clearLock(id, false);
+                }
             }
         } finally {
             saveAll();
