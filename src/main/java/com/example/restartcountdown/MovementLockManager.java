@@ -37,13 +37,22 @@ final class MovementLockManager implements Listener {
     }
 
     void startLock(Player player, Location anchor, long minutes, String reason) {
-        clearLock(player.getUniqueId(), false);
-        if (minutes <= 0) { saveAll(); return; }
-        long until = Math.addExact(System.currentTimeMillis(), Math.multiplyExact(minutes, 60_000L));
+        UUID id = player.getUniqueId();
+        long until = minutes > 0
+                ? Math.addExact(System.currentTimeMillis(), Math.multiplyExact(minutes, 60_000L))
+                : 0L;
         Location normalized = anchor.clone();
-        locks.put(player.getUniqueId(), new MovementLock(until, normalized, reason));
-        teleportWithBypass(player, normalized);
-        saveAll();
+        clearLock(id, false);
+        try {
+            // Zero minutes means teleport once without a movement restriction.
+            // A rejected teleport must not leave the player locked to a place
+            // they never reached.
+            if (teleportWithBypass(player, normalized) && minutes > 0) {
+                locks.put(id, new MovementLock(until, normalized, reason));
+            }
+        } finally {
+            saveAll();
+        }
     }
 
     void clearLock(UUID uuid) { clearLock(uuid, true); }
@@ -81,9 +90,16 @@ final class MovementLockManager implements Listener {
         if (lock != null) teleportWithBypass(event.getPlayer(), lock.anchor());
     }
 
-    private void teleportWithBypass(Player player, Location location) {
-        teleportBypass.add(player.getUniqueId());
-        player.teleport(location);
+    private boolean teleportWithBypass(Player player, Location location) {
+        UUID id = player.getUniqueId();
+        teleportBypass.add(id);
+        try {
+            return player.teleport(location);
+        } finally {
+            // Bukkit may reject a teleport before emitting a teleport event.
+            // Never allow an old bypass to survive into a later player event.
+            teleportBypass.remove(id);
+        }
     }
 
     private MovementLock active(Player player) {
